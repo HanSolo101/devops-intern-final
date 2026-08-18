@@ -1,0 +1,82 @@
+==============================================================================
+DevOps Intern Final Assessment - Grafana Loki & Promtail Setup Guide
+File: monitoring/loki_setup.txt
+==============================================================================
+
+1. Overview
+------------------------------------------------------------------------------
+This document describes how Grafana Loki was configured and executed locally
+using Docker to receive container log streams from Docker / Nomad jobs.
+
+2. How Loki was Started
+------------------------------------------------------------------------------
+Loki can be launched as a standalone Docker container or via Docker Compose.
+
+Method A: Docker Run (Standalone)
+---------------------------------
+# 1. Run Loki container on port 3100
+docker run -d --name loki -p 3100:3100 grafana/loki:2.9.2
+
+# 2. Run Promtail log forwarder scraping container logs
+docker run -d --name promtail \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v $(pwd)/monitoring/promtail-config.yml:/etc/promtail/config.yml \
+  --link loki:loki \
+  grafana/promtail:2.9.2 -config.file=/etc/promtail/config.yml
+
+Method B: Docker Compose (Recommended)
+--------------------------------------
+To start both Loki and Promtail simultaneously:
+docker-compose up -d
+
+3. Commands Used to View Logs
+------------------------------------------------------------------------------
+Option 1: Using curl via Loki HTTP API (LogQL Query)
+----------------------------------------------------
+Query all logs from container label 'hello-devops':
+
+curl -G -s "http://localhost:3100/loki/api/v1/query_range" \
+  --data-urlencode 'query={container="hello-devops"}' | jq .
+
+Option 2: Using LogCLI (Loki Command Line Interface)
+----------------------------------------------------
+# Set Loki server environment variable
+export LOKI_ADDR=http://localhost:3100
+
+# Query logs matching container name
+logcli query '{container=~".*hello.*"}'
+
+Option 3: Using Grafana Web Dashboard
+-------------------------------------
+# Run Grafana container:
+docker run -d -p 3000:3000 --name grafana grafana/grafana:latest
+
+1. Open http://localhost:3000 in browser (User: admin / Pass: admin).
+2. Go to Connections -> Data Sources -> Add "Loki".
+3. Set HTTP URL: http://localhost:3100 (or http://loki:3100 inside docker network).
+4. Navigate to "Explore" and enter query: {container=~".*"}
+
+4. Verification Output Summary
+------------------------------------------------------------------------------
+Loki API Ready Check:
+$ curl http://localhost:3100/ready
+=> ready
+
+Loki Log Stream Sample Output:
+{
+  "status": "success",
+  "data": {
+    "resultType": "streams",
+    "result": [
+      {
+        "stream": {
+          "container": "hello-devops"
+        },
+        "values": [
+          [ "1724000000000000000", "Hello, DevOps!" ]
+        ]
+      }
+    ]
+  }
+}
+==============================================================================
